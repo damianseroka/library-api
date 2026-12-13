@@ -1,0 +1,8 @@
+Dear <%= @reader.full_name %>,
+
+A book you borrowed is due today. Please return it today.
+
+<%= render "book", book: @book, borrowing: @borrowing %>
+
+Thank you,
+The Library

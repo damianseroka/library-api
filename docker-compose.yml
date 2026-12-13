@@ -1,0 +1,68 @@
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile.dev
+  environment:
+    DB_HOST: db
+    DB_USERNAME: postgres
+    DB_PASSWORD: postgres
+    RAILS_LOG_TO_STDOUT: "true"
+    LOAN_PERIOD_DAYS: ${LOAN_PERIOD_DAYS:-30}
+    REMINDER_DAYS_BEFORE: ${REMINDER_DAYS_BEFORE:-3}
+    TIME_ZONE: ${TIME_ZONE:-Europe/Warsaw}
+    MAIL_FROM: ${MAIL_FROM:-library@example.com}
+  volumes:
+    - .:/rails
+    - bundle:/usr/local/bundle
+    - letter_opener:/rails/tmp/letter_opener
+
+services:
+  db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  api:
+    <<: *app
+    command: bash -c "bundle check || bundle install && rm -f tmp/pids/server.pid && bin/rails db:prepare && bin/rails server -b 0.0.0.0 -p 3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:3000/up"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  worker:
+    <<: *app
+    command: bin/jobs
+    depends_on:
+      api:
+        condition: service_healthy
+
+  swagger-ui:
+    image: swaggerapi/swagger-ui:v5.36.0
+    environment:
+      SWAGGER_JSON: /docs/openapi.yaml
+      DEFAULT_MODELS_EXPAND_DEPTH: "-1"
+    volumes:
+      - ./docs/openapi.yaml:/docs/openapi.yaml:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  postgres:
+  bundle:
+  letter_opener:

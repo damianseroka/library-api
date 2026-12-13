@@ -33,8 +33,9 @@ module LibraryApi
     # These settings can be overridden in specific environments using the files
     # in config/environments, which are processed later.
     #
-    # config.time_zone = "Central Time (US & Canada)"
-    # config.eager_load_paths << Rails.root.join("extras")
+    # The library's time zone sets day boundaries (borrow date, due_on, "today" in reminder
+    # jobs) and the jobs' schedule. Timestamps are still stored in UTC.
+    config.time_zone = ENV.fetch("TIME_ZONE", "Europe/Warsaw")
 
     # Only loads a smaller set of middleware suitable for API only apps.
     # Middleware like session, flash, cookies can be added back manually.
