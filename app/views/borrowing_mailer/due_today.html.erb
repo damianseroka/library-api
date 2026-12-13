@@ -1,0 +1,7 @@
+<p>Dear <%= @reader.full_name %>,</p>
+
+<p>A book you borrowed is due today. Please return it <strong>today</strong>.</p>
+
+<%= render "book", book: @book, borrowing: @borrowing %>
+
+<p>Thank you,<br>The Library</p>

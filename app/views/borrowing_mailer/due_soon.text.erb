@@ -1,0 +1,8 @@
+Dear <%= @reader.full_name %>,
+
+The due date of a book you borrowed is approaching. Please return it by <%= @borrowing.due_on.to_fs(:long) %>.
+
+<%= render "book", book: @book, borrowing: @borrowing %>
+
+Thank you,
+The Library

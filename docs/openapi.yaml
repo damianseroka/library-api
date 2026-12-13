@@ -1,0 +1,495 @@
+openapi: 3.0.3
+info:
+  title: Library API
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development (docker compose)
+tags:
+  - name: Books
+    description: Books, their status and borrowing history; borrowing and returning.
+paths:
+  /books:
+    get:
+      tags: [Books]
+      summary: List books
+      description: |
+        Books ordered by `id`, each with its status. For a borrowed book `borrowed_at` and
+        `due_on` describe the active borrowing; who borrowed it is in the book details.
+      operationId: listBooks
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: One page of books.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BookListItem"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: 1
+                    serial_number: "482913"
+                    title: Lalka
+                    author: Bolesław Prus
+                    status: borrowed
+                    borrowed_at: "2027-01-01T10:00:00.000+01:00"
+                    due_on: "2027-01-31"
+                  - id: 2
+                    serial_number: "000123"
+                    title: Quo Vadis
+                    author: Henryk Sienkiewicz
+                    status: available
+                    borrowed_at: null
+                    due_on: null
+                meta:
+                  page: 1
+                  per_page: 25
+                  total_pages: 1
+                  total_count: 2
+    post:
+      tags: [Books]
+      summary: Add a book
+      description: |
+        `serial_number` is the number already on the book (e.g. its label); it must be exactly
+        6 digits and unique.
+      operationId: createBook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookInput"
+            example:
+              serial_number: "482913"
+              title: Lalka
+              author: Bolesław Prus
+      responses:
+        "201":
+          description: The book was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookDetailsResponse"
+              example:
+                data:
+                  id: 3
+                  serial_number: "482913"
+                  title: Lalka
+                  author: Bolesław Prus
+                  status: available
+                  borrowings: []
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /books/{id}:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+    get:
+      tags: [Books]
+      summary: Show a book with its borrowing history
+      description: |
+        The full borrowing history, newest first. `reader` is `null` in borrowings of
+        readers who have been deleted since.
+      operationId: getBook
+      responses:
+        "200":
+          description: The book.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookDetailsResponse"
+              examples:
+                borrowedBook:
+                  $ref: "#/components/examples/BorrowedBookDetails"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Books]
+      summary: Delete a book
+      description: |
+        Deletes the book together with its borrowing history, also when the book is borrowed
+        (e.g. it was lost and will never be returned): the active borrowing is deleted too
+        and no more reminders are sent for it.
+      operationId: deleteBook
+      responses:
+        "204":
+          description: The book was deleted.
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /books/{id}/borrow:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+    post:
+      tags: [Books]
+      summary: Borrow a book
+      description: |
+        Lends the book to the reader with the given card number. The due date is today (in
+        the library's time zone) plus the configured loan period.
+      operationId: borrowBook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [card_number]
+              properties:
+                card_number:
+                  type: string
+                  description: Library card number of the reader borrowing the book.
+                  pattern: '^\d{6}$'
+                  example: "017355"
+      responses:
+        "201":
+          description: The book was borrowed; returns the book with its history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookDetailsResponse"
+              examples:
+                borrowedBook:
+                  $ref: "#/components/examples/BorrowedBookDetails"
+        "400":
+          description: "`card_number` is missing."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: parameter_missing
+                  message: "Missing parameter: card_number"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The book is already borrowed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: book_already_borrowed
+                  message: Book is already borrowed
+        "422":
+          description: No reader has the given card number.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: validation_failed
+                  message: Validation failed
+                  details:
+                    card_number:
+                      - not found
+  /books/{id}/return:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+    post:
+      tags: [Books]
+      summary: Return a book
+      description: Ends the book's active borrowing.
+      operationId: returnBook
+      responses:
+        "200":
+          description: The book was returned; returns the book with its history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookDetailsResponse"
+              example:
+                data:
+                  id: 1
+                  serial_number: "482913"
+                  title: Lalka
+                  author: Bolesław Prus
+                  status: available
+                  borrowings:
+                    - id: 7
+                      borrowed_at: "2027-01-01T10:00:00.000+01:00"
+                      due_on: "2027-01-31"
+                      returned_at: "2027-01-20T15:30:00.000+01:00"
+                      reader:
+                        id: 3
+                        card_number: "017355"
+                        full_name: Jan Kowalski
+                        email: jan@example.com
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The book is not borrowed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: book_not_borrowed
+                  message: Book is not borrowed
+components:
+  parameters:
+    BookId:
+      name: id
+      in: path
+      required: true
+      description: Internal id of the book.
+      schema:
+        type: integer
+        example: 1
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Page number, starting at 1. A page past the last one is empty.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PerPage:
+      name: per_page
+      in: query
+      required: false
+      description: Items per page. Values above 100 are capped at 100.
+      schema:
+        type: integer
+        minimum: 1
+        default: 25
+  schemas:
+    SixDigitNumber:
+      type: string
+      description: Exactly six digits; leading zeros are kept.
+      pattern: '^\d{6}$'
+      example: "482913"
+    BookStatus:
+      type: string
+      enum: [available, borrowed]
+      description: "`borrowed` while the book has an active borrowing, `available` otherwise."
+    BookInput:
+      type: object
+      required: [serial_number, title, author]
+      properties:
+        serial_number:
+          $ref: "#/components/schemas/SixDigitNumber"
+        title:
+          type: string
+          example: Lalka
+        author:
+          type: string
+          example: Bolesław Prus
+    BookListItem:
+      type: object
+      additionalProperties: false
+      required: [id, serial_number, title, author, status, borrowed_at, due_on]
+      properties:
+        id:
+          type: integer
+          example: 1
+        serial_number:
+          $ref: "#/components/schemas/SixDigitNumber"
+        title:
+          type: string
+          example: Lalka
+        author:
+          type: string
+          example: Bolesław Prus
+        status:
+          $ref: "#/components/schemas/BookStatus"
+        borrowed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the active borrowing started; `null` for an available book.
+        due_on:
+          type: string
+          format: date
+          nullable: true
+          description: Due date of the active borrowing; `null` for an available book.
+    BookDetails:
+      type: object
+      additionalProperties: false
+      required: [id, serial_number, title, author, status, borrowings]
+      properties:
+        id:
+          type: integer
+          example: 1
+        serial_number:
+          $ref: "#/components/schemas/SixDigitNumber"
+        title:
+          type: string
+          example: Lalka
+        author:
+          type: string
+          example: Bolesław Prus
+        status:
+          $ref: "#/components/schemas/BookStatus"
+        borrowings:
+          type: array
+          description: The full borrowing history, newest first.
+          items:
+            $ref: "#/components/schemas/Borrowing"
+    BookDetailsResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/BookDetails"
+    Borrowing:
+      type: object
+      additionalProperties: false
+      required: [id, borrowed_at, due_on, returned_at, reader]
+      properties:
+        id:
+          type: integer
+          example: 7
+        borrowed_at:
+          type: string
+          format: date-time
+        due_on:
+          type: string
+          format: date
+        returned_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: "`null` while the borrowing is active."
+        reader:
+          allOf:
+            - $ref: "#/components/schemas/Reader"
+          nullable: true
+          description: "`null` when the reader has been deleted."
+    Reader:
+      type: object
+      additionalProperties: false
+      required: [id, card_number, full_name, email]
+      properties:
+        id:
+          type: integer
+          example: 3
+        card_number:
+          $ref: "#/components/schemas/SixDigitNumber"
+        full_name:
+          type: string
+          example: Jan Kowalski
+        email:
+          type: string
+          example: jan@example.com
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required: [page, per_page, total_pages, total_count]
+      properties:
+        page:
+          type: integer
+          example: 1
+        per_page:
+          type: integer
+          example: 25
+        total_pages:
+          type: integer
+          description: At least 1, also for an empty list.
+          example: 4
+        total_count:
+          type: integer
+          example: 87
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code.
+              enum:
+                - parameter_missing
+                - not_found
+                - book_already_borrowed
+                - book_not_borrowed
+                - validation_failed
+              example: validation_failed
+            message:
+              type: string
+              description: Human-readable error message.
+              example: Validation failed
+            details:
+              type: object
+              description: Validation errors per attribute (present for 422 responses).
+              additionalProperties:
+                type: array
+                items:
+                  type: string
+              example:
+                title:
+                  - can't be blank
+  responses:
+    NotFound:
+      description: No resource with the id from the path.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: not_found
+              message: Book not found
+    ValidationFailed:
+      description: The body is invalid; `details` lists the errors per attribute.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: validation_failed
+              message: Validation failed
+              details:
+                serial_number:
+                  - must be exactly 6 digits
+                title:
+                  - can't be blank
+  examples:
+    BorrowedBookDetails:
+      summary: A borrowed book with a deleted reader in its history
+      value:
+        data:
+          id: 1
+          serial_number: "482913"
+          title: Lalka
+          author: Bolesław Prus
+          status: borrowed
+          borrowings:
+            - id: 7
+              borrowed_at: "2027-01-01T10:00:00.000+01:00"
+              due_on: "2027-01-31"
+              returned_at: null
+              reader:
+                id: 3
+                card_number: "017355"
+                full_name: Jan Kowalski
+                email: jan@example.com
+            - id: 2
+              borrowed_at: "2026-11-02T09:00:00.000+01:00"
+              due_on: "2026-12-02"
+              returned_at: "2026-11-20T15:30:00.000+01:00"
+              reader: null
